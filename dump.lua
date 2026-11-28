@@ -24,7 +24,7 @@ local GetFullPath; do
     end)
 
     local LocalPlayer = game:GetService("Players").LocalPlayer
-    
+
     local GetNilCode = [[local function GetNil(Name, DebugId)
         for _, Object in getnilinstances() do
             if Object.Name == Name and Object:GetDebugId() == DebugId then
@@ -176,7 +176,7 @@ local GetFullPath; do
                             GetDebugId(CurrentObject)
                         )}")`
                         DidInsertNilFunction = true
-                        
+
                         if OmitNilFunctionGetterCodeGeneration then
                             Path = Base
                             break
@@ -354,6 +354,8 @@ LuaEncode(inputTable: {[any]: any}, options: {[string]: any}): string
 
 ]]
 
+local ConnectionProxyType = typeof(getconnections(game.Close)[1])
+
 local function LuaEncode(inputTable, options)
     options = options or {}
 
@@ -528,6 +530,7 @@ local function LuaEncode(inputTable, options)
             if not debug_info(value, 0, "f") then
 			    return `task.spawn(function() --[[ dead thread ]] end)`
             end
+
             local Stack = {}
 
             local Level = 0
@@ -910,6 +913,16 @@ local function LuaEncode(inputTable, options)
                 return "newproxy()" -- newproxy() defaults to false (no mt)
             end
         end
+
+        TypeCases[ConnectionProxyType] = function(value, isKey)
+            return TypeCases["table"]({
+                Thread = value.Thread,
+                Function = value.Function,
+                ForeignState = value.ForeignState,
+                Enabled = value.Enabled,
+                LuaConnection = value.LuaConnection,
+            }, isKey, false)
+        end
     end
 
     -- Setup for final output, which will be concat together
@@ -933,9 +946,9 @@ local function LuaEncode(inputTable, options)
         StackLevel = StackLevelOpt + #TableStack
         IndentString = (Prettify and string_rep(IndentStringBase, StackLevel)) or IndentStringBase
         EndingIndentString = (#IndentString > 0 and string_sub(IndentString, 1, -IndentCount - 1)) or ""
-        
+
         local HasNextValue = (IsArray and NextKey < TablePointer["n"]) or (not IsArray and next(TablePointer, NextKey) ~= nil)
-        
+
         -- Only append an opening brace to the table if this isn't just a continution up the stack
         if IsNewTable then
             Output[#Output + 1] = "{"
@@ -1054,6 +1067,7 @@ local function LuaEncode(inputTable, options)
                 -- Data type is unimplemented
 
                 -- Dtc
+                print(KeyType, ValueType)
                 local KeyTostring = (KeyType == "userdata" and "userdata") or
                     tostring(Key)
                 local ValueTostring = (ValueType == "userdata" and "userdata") or
@@ -1147,8 +1161,6 @@ getgenv().printdump = function(...)
         Output ..= "nil"
     end
 
-    table.clear(Args)
-
     printdump_raw(Output)
 end
 
@@ -1165,18 +1177,13 @@ getgenv().printdump_raw = function(output: string)
 end
 
 getgenv().dump = function(value)
-    local Args = { value }
-	local Str = LuaEncode(Args, Options):gsub("\n    ", "\n"):sub(Options.Prettify and 3 or 2, Options.Prettify and -3 or -2)
-	Args[1] = nil
-
-	return Str
+	return LuaEncode({ value }, Options):gsub("\n    ", "\n"):sub(Options.Prettify and 3 or 2, Options.Prettify and -3 or -2)
 end
 
 local _setclipboard = setclipboard
 getgenv().setclipboard = function(value)
-    if type(value) == "string" then
+    if typeof(value) == "string" then
         return _setclipboard(value)
     end
-    
     return _setclipboard(dump(value))
 end
